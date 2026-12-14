@@ -1,0 +1,17 @@
+{
+  "_help": "Edit this to match YOUR ideal client. score.py gives every lead 0-100 from these rules.",
+  "offer": "Website redesign + lead capture for real estate agencies",
+  "must_have": { "website": true, "email_or_phone": true },
+  "good_keywords": ["luxury", "off-plan", "property", "realty", "homes", "estates"],
+  "bad_keywords": ["franchise", "corporate", "government", "university"],
+  "points": {
+    "weak_website": 30,
+    "has_email": 15,
+    "email_valid_or_deliverable": 10,
+    "personal_email_not_role": 10,
+    "runs_ads": 15,
+    "no_booking_or_form": 10,
+    "keyword_match": 10
+  },
+  "weak_website_below": 70
+}
