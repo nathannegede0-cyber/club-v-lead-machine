@@ -1,0 +1,45 @@
+{
+  "_example": true,
+  "_help": "A FILLED example (made-up companies) so you can see the level of detail. check_icp.py refuses to run on this file: write your own.",
+  "offer": "New mobile-first website with online booking that turns ad clicks into booked consults for med spas",
+  "industry": "aesthetics / medical spas",
+  "sub_niche": "independent owner-run med spas doing injectables and laser, not franchises",
+  "niche_keywords": ["med spa", "medspa", "aesthetics", "botox", "injectables", "laser", "skin"],
+  "search_terms": ["med spa", "botox clinic", "aesthetic clinic"],
+  "osm_type": "med_spa",
+  "geography": {
+    "countries": ["United States"],
+    "cities": ["Scottsdale, Arizona", "Phoenix, Arizona"],
+    "country_code": "US",
+    "min_rating": 3.8
+  },
+  "company_size": {
+    "employees_min": 2,
+    "employees_max": 40,
+    "revenue_min_usd": 400000,
+    "revenue_max_usd": 6000000,
+    "revenue_note": "busy enough to spend 2-5k a month on marketing"
+  },
+  "decision_maker_titles": ["Owner", "Founder", "Medical Director", "Nurse Injector Owner", "Practice Manager"],
+  "tech_signals": ["weak_website", "no_booking_or_form", "has_meta_pixel", "diy_builder"],
+  "buying_signals": ["runs_ads", "hiring", "many_reviews", "active_social"],
+  "disqualifiers": {
+    "keywords": ["franchise", "ideal image", "laseraway", "hospital", "dermatology group"],
+    "rules": ["no_website", "site_down", "outside_geography", "over_employee_max", "chain_or_franchise", "no_contact_channel"]
+  },
+  "min_lead_count": 40,
+  "dream_clients": [
+    {"name": "Glow Aesthetics Studio", "website": "glowaestheticsstudio.com", "why": "owner-run, runs Meta ads, booking is a phone number"},
+    {"name": "Desert Skin Bar", "website": "desertskinbar.com", "why": "400 reviews, Wix site, no online booking"},
+    {"name": "Refine Med Spa", "website": "refinemedspa.com", "why": "just opened a second location and is hiring injectors"}
+  ],
+  "weak_website_below": 70,
+  "points": {
+    "niche_match": 20,
+    "geography_match": 10,
+    "size_match": 10,
+    "tech_signals": 30,
+    "buying_signals": 25,
+    "decision_maker_found": 5
+  }
+}

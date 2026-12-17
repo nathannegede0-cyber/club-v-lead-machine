@@ -8,9 +8,9 @@ Examples:
 
 OSM is free and legal to use (ODbL licence: credit "© OpenStreetMap contributors").
 Coverage is best for physical businesses (contractors, clinics, real estate, restaurants, gyms).
-For anything OSM misses, use Claude's web search (see SKILL.md, method B) or Google Maps (method C).
+For anything OSM misses, use Google Maps (gmaps_search.py) or Claude web research (see SKILL.md).
 """
-import argparse, json, sys, urllib.parse
+import argparse, json, sys, time, urllib.parse
 from common import http_get, write_csv
 
 OSM_UA = {"User-Agent": "club-v-lead-machine/1.0 (free lead finder; respects OSM usage policy)"}
@@ -46,7 +46,7 @@ TYPES = {
     "school": ['["amenity"="language_school"]', '["amenity"="driving_school"]', '["amenity"="music_school"]'],
 }
 
-OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
+OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
 
 
 def geocode(city):
@@ -70,11 +70,15 @@ def build_query(bbox, filters, require_website):
 
 
 def run(query):
-    for url in OVERPASS:
-        st, _, txt = http_get(url, timeout=120, accept="application/json",
-                              data=urllib.parse.urlencode({"data": query}).encode(), headers=OSM_UA)
-        if st == 200 and txt.strip().startswith("{"):
-            return json.loads(txt).get("elements", [])
+    for attempt in range(2):
+        for url in OVERPASS:
+            st, _, txt = http_get(url, timeout=120, accept="application/json",
+                                  data=urllib.parse.urlencode({"data": query}).encode(), headers=OSM_UA)
+            if st == 200 and txt.strip().startswith("{"):
+                return json.loads(txt).get("elements", [])
+        if attempt == 0:
+            print("  OpenStreetMap servers busy, waiting 30 s and trying once more (polite retry) ...", flush=True)
+            time.sleep(30)
     sys.exit("OpenStreetMap servers are busy. Wait a minute and run again (or use a smaller city).")
 
 
@@ -114,7 +118,7 @@ def main():
             "category": a.type,
             "instagram": t.get("contact:instagram", ""),
             "facebook": t.get("contact:facebook", ""),
-            "source": "OpenStreetMap",
+            "source": "osm",
         })
         if len(rows) >= a.limit:
             break

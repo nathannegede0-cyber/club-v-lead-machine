@@ -1,217 +1,275 @@
 ---
 name: lead-machine
-description: Free B2B lead machine for Claude Code. Finds businesses (OpenStreetMap, web research, Google Maps), enriches them from their own websites (emails, phones, socials, ad pixels, website health), finds decision makers, guesses + validates emails, scores every lead against your ICP and writes the first line for you. Use when the user wants leads, a prospect list, contacts for outreach, or to replace Apollo / Leadity / Hunter / Clay.
+description: Free Apollo/Clay-style B2B lead machine for Claude Code. Locks scraping behind a detailed ICP (interview the user first), then finds businesses (Google Maps, OpenStreetMap, LinkedIn via public search only, directories/web research, the user's CSV), merges + dedupes them, enriches from their own websites (emails, E.164 phones, socials, decision maker + title, email pattern, ad pixels, CRM, booking/chat widgets, site quality, size hints), validates hard (syntax, typos, disposable, MX, SPF/DMARC, catch-all + SMTP mailbox checks when port 25 is open, phone validity, domain-company match, ICP disqualifiers) and ranks every lead A/B/C with a fit score, a confidence score, "why flagged" and a ready first line. Use when the user wants leads, a prospect list, contacts for outreach, or to replace Apollo / Clay / Leadity / Hunter.
 ---
 
 # The Claude Lead Machine (Club V, free)
 
-Turn Claude Code into your own lead tool. No Apollo, no Leadity, no Hunter, no Clay.
-The only thing you pay for is Claude Code itself.
+Your own Apollo + Clay inside Claude Code. **$0. No API keys. No paid tools.**
 
-**What you get at the end:** a `leads.csv` ranked A → C, each row with company, website, the best
-email, whether that email is safe to send to, phone, socials, whether they already pay for ads,
-how weak their website is, and a **"why"** column that tells you exactly what to say in your first line.
+What you get: `leads.csv` ranked A to C. Every row has the company, the decision maker + title, the best email and
+**how sure we are it works**, a valid phone, socials, the signals that make them a fit (ads, hiring, weak site...),
+a 0-100 **fit score**, a 0-100 **confidence score**, every warning in plain words (`why_flagged`) and a ready
+**first line** (`why_message_them`). Plus `report.md`: counts per source, deliverable %, tier breakdown.
+
+---
+
+## RULES FOR CLAUDE (read before doing anything)
+
+1. **ICP first, always.** Never run any scraper until `check_icp.py` passes. If the user says "just get me leads",
+   say: "Two minutes on your ICP first, it's what makes the list good." Then interview them (below).
+2. **Interview, don't guess.** Ask ONE question at a time, in plain words, in this order: offer + result → industry →
+   sub-niche (push back on vague answers: "real estate agents" is not an ICP; ask "which ones? what price point? what
+   type of owner? what do they sell?") → countries + cities → employee range + revenue (or how you know they can pay) →
+   who says yes (titles) → website signals that make them a fit (explain the choices) → buying signals → disqualifiers
+   (brands, chains, competitors) → how many leads they need → 3 real dream clients with websites. Then write BOTH
+   `ICP.md` (their words, full sentences) and `icp.json`, run `check_icp.py`, fix what it flags, show the user the
+   final ICP in 5 lines and get a "yes" before scraping.
+3. **LinkedIn: public search results ONLY.** NEVER log in to LinkedIn, never automate the user's account, never use
+   cookies, session tokens or LinkedIn scraper extensions. Accounts get banned for it. Same for Instagram/Facebook.
+4. **Never bypass a CAPTCHA** or bot check. If a site or search engine blocks, stop and use another source.
+5. **Polite speed.** Don't raise worker counts, don't run copies in parallel, keep Google Maps under ~150 listings a day.
+6. **Be honest in reports.** Say what was verified vs guessed (e.g. "owner email is a pattern guess, mailbox not pinged").
 
 ---
 
 ## 0. Setup (5 minutes, once)
 
-1. You need **Claude Code** and **Python 3** (Mac: already installed. Check: `python3 --version`).
-   Nothing else. No `pip install`, no API keys, no accounts.
-2. Install it as a skill so Claude can use it from any project:
+1. You need **Claude Code** and **Python 3.9+** (Mac has it: `python3 --version`).
+2. Install the skill:
    ```bash
    git clone https://github.com/nathannegede0-cyber/club-v-lead-machine ~/.claude/skills/lead-machine
    ```
-   (No git? Download the ZIP from the GitHub page, unzip it, and rename the folder to `lead-machine` inside `~/.claude/skills/`.
-   Or just tell Claude Code: *"Install the skill from https://github.com/nathannegede0-cyber/club-v-lead-machine into ~/.claude/skills/lead-machine"*.)
-3. Open Claude Code in an empty folder (your lead workspace) and say:
-   > "Use the lead-machine skill. Help me write my ICP first."
+   (Or tell Claude: *"Install the skill from https://github.com/nathannegede0-cyber/club-v-lead-machine into ~/.claude/skills/lead-machine"*.)
+3. **Optional free upgrades** (recommended, one time):
+   ```bash
+   python3 -m pip install --user playwright phonenumbers dnspython
+   python3 -m playwright install chromium
+   ```
+   - `playwright` unlocks the **Google Maps** source (hidden browser, ~150 MB).
+   - `phonenumbers` = stricter phone validation for every country. `dnspython` = faster DNS checks.
+   Everything else is Python standard library. Without these, OSM + CSV + web research still work.
+4. Make a lead workspace folder, open Claude Code there and say:
+   > "Use the lead-machine skill. Interview me to fill my ICP."
 
 **Folder map**
 | File | What it does |
 |---|---|
-| `scripts/run_all.py` | The whole pipeline in one command |
-| `scripts/find_businesses.py` | Step 1: find businesses free (OpenStreetMap) |
-| `scripts/enrich.py` | Step 2: read each website → emails, phones, socials, ad pixels, site health |
-| `scripts/guess_email.py` | Step 3: find a named person's email from name + domain |
-| `scripts/verify.py` | Step 4: check every email before you send |
-| `scripts/score.py` | Step 5: dedupe, score vs your ICP, rank A/B/C, write the "why" |
-| `templates/icp.json` | Your ideal client rules (edit this) |
-| `templates/ICP.md` | The one-page ICP you write first |
+| `scripts/check_icp.py` | **The gate.** `--init` creates ICP.md + icp.json. Blocks everything until they're specific |
+| `scripts/run_all.py` | The whole pipeline in one command (gate → find → merge → enrich → validate → score → report) |
+| `scripts/gmaps_search.py` | Source: Google Maps (public search in a hidden browser, human pace, stops on CAPTCHA) |
+| `scripts/find_businesses.py` | Source: OpenStreetMap (free, legal, no browser) |
+| `scripts/linkedin_search.py` | Source: LinkedIn via public search results only (plan → search → ingest) |
+| `scripts/merge.py` | Merge every source + dedupe (domain, normalized phone, fuzzy name) |
+| `scripts/enrich.py` | Read each website: contacts, decision maker, tech + buying signals, site quality, size |
+| `scripts/verify.py` | Validate every email + phone |
+| `scripts/score.py` | Fit score, confidence, tier, why_flagged, first line, report.md, rejected.csv |
+| `scripts/guess_email.py` | Find one named person's email from name + domain |
+| `templates/ICP.md`, `templates/icp.json` | Blank ICP. `templates/icp.example.json` = a filled example (made-up companies) |
 
 ---
 
-## 1. Write your ICP first (this is 80% of lead quality)
+## 1. The ICP gate (this is 80% of lead quality)
 
-Bad leads come from a vague target. Before scraping anything, fill `templates/ICP.md`:
-who they are, where, how big, what they're missing, and why they'd buy from you **now**.
-
-Then copy the rules into `templates/icp.json`:
-- `good_keywords`: words in their name/title that mean "perfect fit" (e.g. `luxury`, `off-plan`).
-- `bad_keywords`: words that mean "skip" (e.g. `franchise`, `corporate`, `university`).
-- `points`: what matters most for **your** offer. Selling websites? Keep `weak_website` high.
-  Selling ads management? Raise `runs_ads`. Selling a chatbot? Raise `no_booking_or_form`.
-
-Tell Claude: *"Read templates/ICP.md and update icp.json to match it."*
-
----
-
-## 2. Find leads (pick a method, or stack all three)
-
-### Method A: OpenStreetMap, one command (best for local businesses)
 ```bash
-python3 ~/.claude/skills/lead-machine/scripts/run_all.py --city "Austin, Texas" --type real_estate --limit 150
+python3 ~/.claude/skills/lead-machine/scripts/check_icp.py --init   # in your workspace
+python3 ~/.claude/skills/lead-machine/scripts/check_icp.py          # LOCKED or PASSED
 ```
-See every business type: `python3 scripts/find_businesses.py --list-types`
-(real_estate, dentist, med_spa, roofer, hvac, contractor, lawyer, gym, restaurant, salon, car_dealer,
-interior_design, architect, yacht, marketing_agency, and more). Any OSM tag also works: `--type office=estate_agent`.
+`icp.json` must have all of this or the pipeline refuses to run:
 
-Output folder: `./output/<date>-<type>-<city>/` with `raw → enriched → verified → leads.csv`.
-Already have a list (a CSV with a `website` column)? `run_all.py --in my_list.csv` skips step 1.
+| Field | What "good" looks like |
+|---|---|
+| `offer` | "AI chat + instant quote form that books more roof inspections for roofing companies" |
+| `industry` + `sub_niche` | "residential roofing" + "owner-run roofing companies doing hail/storm repair, not franchises" (3+ words, a qualifier. "real estate agents" FAILS) |
+| `niche_keywords` | 3+ words in a perfect lead's name/title/category: `["roof", "roofing", "exteriors", "storm"]` |
+| `search_terms` | What you'd type into Google Maps (no city): `["roofing contractor"]` |
+| `osm_type` | Optional OpenStreetMap category (`find_businesses.py --list-types`) |
+| `geography` | real `countries`, `cities` to search, 2-letter `country_code`, optional `min_rating` |
+| `company_size` | `employees_min/max` + revenue range (or a `revenue_note` explaining how you know they can pay) |
+| `decision_maker_titles` | 2+: `["Owner", "Founder", "President"]` |
+| `tech_signals` | 2+ from: weak_website, not_mobile_ready, slow_site, no_ssl, old_copyright, no_booking_or_form, no_chat_widget, no_analytics, diy_builder, wordpress, has_meta_pixel, has_google_ads, has_gtm, has_booking_widget, has_crm, has_idx |
+| `buying_signals` | 2+ from: runs_ads, hiring, new_listings, new_location, funding, many_reviews, few_reviews, low_rating, active_social, no_social, recently_updated_site |
+| `disqualifiers` | 3+ `keywords` (brands, chains, wrong types) + 2+ `rules` from: no_website, site_down, outside_geography, over_employee_max, under_employee_min, rating_below_min, no_contact_channel, chain_or_franchise, has_chat_widget, already_runs_ads |
+| `min_lead_count` | 10+ qualified leads you need |
+| `dream_clients` | 3+ real companies: name, website, why |
 
-**Tested result (Austin real estate, 25 businesses, about 2 minutes):** 10 had an email on their own site,
-7 deliverable, 1 Tier A lead (weak site + personal email + no lead capture) and 6 Tier B.
-OSM is strongest for physical businesses. Big cities and Europe have the most data.
-
-### Method B: Claude web research (any niche, any country, the "Apollo search" replacement)
-Claude Code can search the web and read pages itself. Give it your ICP and a number. Prompts that work:
-
-> "Using my ICP.md, find 30 [luxury real estate brokerages in Dubai that sell off-plan]. For each: company,
-> website, city, and one fact that proves they fit. Use Google-style searches, directories, award lists,
-> developer partner pages and association member lists. Save as research.csv with a `website` column.
-> Then run run_all.py --in research.csv."
-
-Search angles Claude should use (tell it to try several):
-- **Directories & member lists:** chambers of commerce, trade associations, "top 50 X in Y" lists, award winners.
-- **Buying signals:** "hiring a marketing manager" job posts, new locations, new launches, recent funding.
-- **Search operators:** `"real estate" "Dubai" "off-plan" -jobs`, `site:linkedin.com/company dubai real estate brokerage`,
-  `intitle:"contact us" roofing Denver`.
-- **Partner pages:** developers list their broker partners, software tools list their customers.
-- **New businesses:** state/country business registries (new LLCs in the last 90 days = they need everything).
-
-### Method C: Google Maps (most local data, free, runs on your computer)
-Google Maps has the biggest local database. A free open-source kit pulls it to CSV with no API key:
-[`mahanaicoach/google-maps-scraper-kit`](https://github.com/mahanaicoach/google-maps-scraper-kit) (AGPL-3.0, about 2.8k ⭐).
-Ask Claude: *"Install google-maps-scraper-kit in ./gmaps, read its README and safety notes, then pull
-[med spas in Miami]. Feed its CSV into run_all.py --in."* Keep it slow (it runs on your own IP),
-and read any repo's code before you run it (ask Claude to check it for anything suspicious first).
+`ICP.md` must have no `<fill>` left and 180+ words. The example file is refused on purpose: write your own.
 
 ---
 
-## 3. Find the decision maker (owner > manager > info@)
+## 2. Run it (one command)
 
-`enrich.py` already grabs every email on the site and puts **personal emails before info@/sales@**.
-For the best leads (Tier A/B), go one level deeper:
+From your workspace (the folder with `icp.json`):
+```bash
+python3 ~/.claude/skills/lead-machine/scripts/run_all.py --limit 60
+```
+It searches every `search_term` × every city on Google Maps, plus OpenStreetMap if `osm_type` is set, merges,
+enriches, validates, scores and writes `./output/<date>-<niche>/`:
+`leads.csv` · `report.md` · `rejected.csv` (with reasons) · `linkedin_queries.csv` · every step's file.
 
-1. **Team / About page:** Claude reads it: *"For every Tier A lead, open their about/team page and find
-   the owner or founder's full name and title. Add first_name, last_name, title columns."*
-2. **Public web, not logged-in scraping:** *"Search the web for '[company] founder' and
-   'site:linkedin.com/in [company] owner'. Use only public search results."*
-   Don't run bots on your logged-in LinkedIn or Instagram. That's how accounts get banned.
-3. **Get their email:**
-   ```bash
-   python3 scripts/guess_email.py --in people.csv --out people_emails.csv
-   ```
-   (`people.csv` needs `first_name, last_name, domain`; add `known_email` if the site showed one real
-   staff email and it copies that company's pattern, e.g. `j.smith@` → `s.khan@`.)
+Useful flags: `--sources gmaps` / `osm` / `none` · `--in my_list.csv research.csv` (add any CSV) · `--smtp` (mailbox
+checks) · `--linkedin` (try free automatic LinkedIn search) · `--limit N` (per source).
 
----
-
-## 4. Validate before you send (protects your domain)
-
-`verify.py` runs automatically in `run_all.py`. Every email gets a status:
-
-| Status | Meaning | Send? |
+### The sources
+| Source | Best for | How |
 |---|---|---|
-| `valid` | Mail server confirmed the mailbox (needs mailbox checks, below) | ✅ |
-| `deliverable` | Domain has working mail servers. Mailbox not tested | ✅ at low volume |
-| `catch_all` | Server accepts every address, so it can't be confirmed | ⚠️ small batches |
-| `risky` | Role address (info@) or Gmail/Yahoo | ⚠️ OK, lower reply rate |
-| `invalid` | Bad syntax, dead domain, no mail server, or rejected | ❌ never |
-| `no_email` | Nothing found. Use the phone, the DM, or step 3 | — |
+| **Google Maps** | Biggest local data: rating, category, phone, website, address | Automatic (`gmaps_search.py`). Public pages only, never logs in, 2-5 s pause per business, stops on CAPTCHA |
+| **OpenStreetMap** | Physical businesses, no browser needed | Automatic when `osm_type` is set. Data © OpenStreetMap contributors (ODbL) |
+| **LinkedIn (public search)** | Decision makers + company pages | Step 4 below. Never logged in |
+| **Directories / web research** | Any niche, any country, online businesses | Claude does it (below), saves `research.csv`, then `--in research.csv` |
+| **Your CSV** | Lists you already have, exports from other tools | `--in file.csv`. Any columns: name/company, website/url, phone, email, rating... |
 
-**Mailbox checks (`--smtp`):** this asks the mail server "does this inbox exist?" without sending anything.
-It needs **port 25**, which almost every home internet blocks (the script detects this and falls back
-automatically, so it never hangs). If you have a network or server where port 25 is open, add `--smtp`.
-Without it you still remove dead domains, typos and fake addresses, which is most of what bounces.
+**Web research prompt (Claude, use your web search tool):**
+> "Using icp.json, find 30 more companies that match. Search directories, association member lists, 'best X in Y'
+> lists, award winners, partner pages, Yelp/Clutch/Houzz-style directories and look-alikes of my dream clients.
+> Save research.csv with company, website, city, source_url and one fact proving fit. Then run
+> run_all.py --sources none --in research.csv."
 
-**Send safely:** new domain or inbox → warm it up, start at 20-30 emails a day, only `valid`/`deliverable`,
-always a plain-text opt-out line. Bounce rate over about 3% = stop and re-verify.
+**Google Maps at scale (optional):** for thousands of rows, the open-source
+[`gosom/google-maps-scraper`](https://github.com/gosom/google-maps-scraper) (MIT, Go/Docker) is the strongest free option.
+Before installing ANY repo, Claude must check it: license, recent activity, no obfuscated code, no scripts that send
+your data anywhere, no login/cookie handling. Then feed its CSV in: `run_all.py --sources none --in gosom_results.csv`
+(its columns are recognised automatically). It runs on your own IP, so keep it slow.
 
 ---
 
-## 5. Score, rank and write the first line
+## 3. What enrichment adds (per lead)
 
-`score.py` drops duplicates (same domain, email or phone) and anything matching `bad_keywords`, then
-gives each lead 0-100 and a tier:
-- **A (60+):** call or message today.
-- **B (35-59):** this week.
-- **C:** only if you run out.
+- **Contacts:** every email on the site (personal before info@), phones normalized to E.164 (`+17195551234`), Instagram,
+  Facebook, LinkedIn, TikTok, YouTube, X.
+- **Decision maker:** name + title from team/about pages and schema.org data, ranked by YOUR titles. Their email is
+  copied from the company's real pattern when a staff email is visible (`j.smith@` → `a.khan@`), else guessed (`first@`)
+  and marked "guessed".
+- **Tech:** Meta pixel, Google Ads tag, Tag Manager, TikTok/LinkedIn pixels, booking widgets, chat widgets, CRM
+  (HubSpot, GoHighLevel, Mailchimp, Klaviyo...), real-estate IDX, CMS/builder (Wix, Squarespace, WordPress, Webflow...).
+- **Buying signals:** hiring, listings, new location, funding words, active socials.
+- **Site quality:** SSL, mobile-ready, load time, page weight, copyright/last-updated year, parked/for-sale domains,
+  plus a 0-100 `site_score`.
+- **Size hints:** schema.org employee count, "team of 25", people on the team page, number of locations.
+- **Domain check:** does the website actually belong to this company name?
 
-The **`why`** column is your personalization, already done:
-`weak website (50/100); personal email; no way to capture leads on site`.
+---
+
+## 4. Find the owner via LinkedIn (public search only)
+
+> **NEVER log in to LinkedIn with a bot or automate your account. Bans are often permanent.**
+> We only read public search results for `site:linkedin.com/in` and `site:linkedin.com/company`.
+
+After a run, `linkedin_queries.csv` has the queries for your Tier A/B leads. Then:
+
+**Claude, do this:** run each query with your web search tool (WebSearch), at a calm pace. For every result that is a
+`linkedin.com/in/` or `linkedin.com/company/` URL, append one JSON line to `linkedin_results.jsonl`:
+```json
+{"company": "<company from the query>", "kind": "person", "url": "https://www.linkedin.com/in/...", "title": "<result title>", "snippet": "<result snippet>"}
+```
+Then:
+```bash
+python3 ~/.claude/skills/lead-machine/scripts/run_all.py --resume output/<run-folder> --linkedin-results linkedin_results.jsonl
+```
+It only accepts a person if the result mentions that company, picks the best title by your ICP, guesses their email
+with the company pattern, re-validates and re-scores. `discover` queries find NEW companies (saved to
+`linkedin_discovered.csv` for the next run).
+
+`--linkedin` on `run_all.py` tries free automatic search (DuckDuckGo HTML, 1 query per 6-10 s). Free engines usually
+block bots quickly; when they do it stops politely and tells you to use the Claude web-search route above.
+
+---
+
+## 5. Validation (protects your domain)
+
+Every email goes through: syntax → typo domains (gmial.com) → disposable/throwaway → domain exists → MX → SPF/DMARC →
+(with `--smtp`) mailbox RCPT probe + catch-all test. Plus flags for role addresses (info@), free providers (gmail) and
+email domains that don't match the website.
+
+| `email_status` | Meaning | Send? |
+|---|---|---|
+| `valid` | Mail server confirmed this mailbox | ✅ |
+| `deliverable` | Domain receives mail, address looks real, mailbox not pinged | ✅ low volume |
+| `catch_all` | Server accepts any address, can't confirm | ⚠️ small batches |
+| `risky` | info@/sales@, Gmail, or domain mismatch | ⚠️ OK, lower reply rate |
+| `invalid` | Bad syntax, typo, disposable, dead domain, no MX, rejected | ❌ never (auto-removed) |
+| `no_email` | Nothing found | phone / DM / step 4 |
+
+**Mailbox checks need port 25**, which most home internet blocks. The script detects it in ~6 s and falls back (never
+hangs). Without it you still remove dead domains, typos and fakes, which is most of what bounces. On a VPS with port 25
+open, add `--smtp`.
+
+Phones: validated with `phonenumbers` if installed (else strict rules) and stored as E.164 in `phone_e164` + `phone_valid`.
+
+**Send safely:** warm up new domains, start at 20-30/day, only `valid`/`deliverable`, plain-text opt-out line. Bounce
+rate over ~3% = stop and re-verify.
+
+---
+
+## 6. Scoring: how to read leads.csv
+
+| Column | Meaning |
+|---|---|
+| `tier` | **A** = fit ≥ 65 and confidence ≥ 60 → today. **B** = fit ≥ 40 and confidence ≥ 40 → this week. **C** = only if you run out |
+| `fit_score` | 0-100 vs your ICP: niche words, geography, size, your tech signals, your buying signals, decision maker |
+| `confidence` | 0-100 trust in the data: email checks, valid phone, site alive, domain matches, 2+ sources, named person, SPF/DMARC |
+| `verification_status` | `verified` / `likely` / `needs_review` |
+| `why_flagged` | Every warning in plain words ("catch-all mail server", "owner email is a pattern guess", ...) |
+| `why_fit` / `signals` | Why they match your ICP |
+| `why_message_them` | Ready first line built from their strongest signal |
+
+Disqualified leads (your keywords + rules) go to `rejected.csv` with the reason, never silently dropped.
+`report.md` shows rows per source, duplicates merged, email/deliverable %, phones, decision makers, tiers, and whether
+you hit `min_lead_count` (if not: add a city, a search term or a source and run again).
 
 Then ask Claude:
-> "For every Tier A lead in leads.csv, visit the website and write a 2-sentence opener that compliments one
-> real thing about their business, then mentions the 'why' as an opportunity (never an insult). Happy tone.
-> Add an `opener` column."
-
-Extra columns you can use: `meta_pixel` / `google_ads` = yes means they already spend money on marketing
-(they have budget). `site_builder`, `copyright_year`, `mobile_ready`, `load_seconds` = proof for a
-website pitch. `instagram` / `facebook` / `linkedin` / `tiktok` = where to DM them.
+> "For every Tier A lead, visit the website and turn why_message_them into a 2-sentence opener: one real compliment,
+> then the opportunity. Happy tone, never an insult. Add an `opener` column."
 
 ---
 
-## 6. Daily routine (about 20 minutes)
+## 7. Daily routine (about 20 minutes)
 
-1. Morning: `run_all.py` on one new city or niche (or Method B with 10-20 hand-picked companies).
-2. Tier A → Claude finds the owner + email (step 3) and writes the openers (step 5).
-3. Send / DM / call your 10-30 best. Log replies in your CRM or Google Sheet (just import the CSV).
-4. Every Friday: tell Claude which leads replied. Have it adjust `icp.json` points so next week's
-   scoring looks more like the people who actually answered.
-
-Make it one command: *"Create a /leads command that runs this whole routine for [niche] in [city] and
-shows me the Tier A table."*
+1. Morning: `run_all.py` on one new city or search term.
+2. Tier A/B → owners via step 4 → openers.
+3. Send / DM / call your best 10-30. Import leads.csv into your CRM or Google Sheet.
+4. Friday: tell Claude who replied. Have it tune `icp.json` (signals, points, disqualifiers) toward them.
 
 ---
 
-## 7. Lead Machine vs paid tools (honest)
+## 8. Lead Machine vs paid tools (honest)
 
-| | Apollo / Leadity / Hunter | Lead Machine |
+| | Apollo / Clay / Hunter | Lead Machine |
 |---|---|---|
-| Cost | $50-$150+/month | $0 (beyond Claude Code) |
-| Database | Huge, pre-built, often stale | Built fresh, live from the real websites |
-| Local businesses | Weak | Strong (OSM + Maps + websites) |
-| Big-company employee search | Strong | Medium (public web + email patterns) |
-| Personalization | Generic fields | A "why" per lead + Claude-written openers |
-| Mailbox verification | Built in | Free MX checks; mailbox checks need port 25 |
-
-Use this for SMBs, agencies, local and niche markets, which is most of what Club V members sell to.
-If you sell to 5,000-person enterprises, a paid database still saves time there.
+| Cost | $50-$800/month | $0 |
+| Data | Huge pre-built database, often stale | Built live from Maps, OSM, websites and public search |
+| Local / SMB | Weak | Strong |
+| Enterprise employee search | Strong | Medium (public search + email patterns) |
+| ICP discipline | Optional filters | Enforced: no ICP, no scraping |
+| Mailbox verification | Built in | Free MX/SPF/typo/disposable; mailbox + catch-all need port 25 |
+| Personalization | Generic fields | Signals + first line per lead |
 
 ---
 
-## 8. Rules (keep your accounts and domain alive)
+## 9. Rules (keep your accounts and domain alive)
 
-- **Only public business info.** Company websites, maps, directories, public search results.
-- **No logged-in scraping** of LinkedIn, Instagram or Facebook. Research by search, and message by hand.
-- **Be polite to servers:** the scripts use small batches and short timeouts. Don't run 20 copies at once.
-- **Law:** US CAN-SPAM (real address, opt-out, honest subject). EU/UK GDPR: B2B outreach under legitimate
-  interest. Keep it relevant and remove anyone who asks. Some countries (e.g. Canada CASL) are stricter, so check yours.
-- **Credit:** business data from OpenStreetMap is © OpenStreetMap contributors (ODbL).
+- **Only public business info.** Websites, Maps listings, directories, public search results.
+- **No logged-in scraping** of LinkedIn, Instagram or Facebook. Research by search, message by hand.
+- **No CAPTCHA solving, no bypassing blocks.** Blocked = stop and switch source.
+- **Law:** US CAN-SPAM (real address, opt-out, honest subject). EU/UK GDPR: B2B under legitimate interest, keep it
+  relevant, remove anyone who asks. Canada (CASL) and some others are stricter: check yours.
+- **Credit:** OpenStreetMap data © OpenStreetMap contributors (ODbL).
 
 ---
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| `Could not find 'City'` | Use "City, State" or "City, Country" |
-| `OpenStreetMap servers are busy` | Wait a minute, rerun, or pick a smaller area |
-| Few results in a city | OSM is thin there → Method B or C, then `--in` |
-| `0 have an email` | Many small sites hide email behind a form → use phone/DM, or step 3 for the owner |
-| `--smtp` says port 25 blocked | Normal on home Wi-Fi. MX checks still run |
-| Wrong-fit companies in the list | Add words to `bad_keywords`, or tell Claude to review Tier A by hand |
+| `ICP GATE: LOCKED` | Fix the numbered items, or ask Claude to interview you |
+| `Google Maps source needs the free Playwright browser` | Run the 2 install lines in Setup, or use `--sources osm` / `--in` |
+| `Google is asking for a CAPTCHA` | Stop for today, lower `--limit`. Never solve it with a bot |
+| Review counts empty | Google often hides counts when logged out. Ratings still work; gosom/CSV exports include counts |
+| `OpenStreetMap servers are busy` | Wait a minute and rerun, or smaller area |
+| Few results | Add cities / search terms, web research, or a gosom CSV |
+| `Free search engine blocked automated queries` | Normal. Use the Claude web-search route in step 4 |
+| `--smtp` says port 25 blocked | Normal on home Wi-Fi. Other checks still run |
+| Wrong-fit companies | Add `disqualifiers.keywords`, tighten `niche_keywords`, or rules like `chain_or_franchise` |
 
 ---
 

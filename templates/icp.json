@@ -1,17 +1,44 @@
 {
-  "_help": "Edit this to match YOUR ideal client. score.py gives every lead 0-100 from these rules.",
-  "offer": "Website redesign + lead capture for real estate agencies",
-  "must_have": { "website": true, "email_or_phone": true },
-  "good_keywords": ["luxury", "off-plan", "property", "realty", "homes", "estates"],
-  "bad_keywords": ["franchise", "corporate", "government", "university"],
-  "points": {
-    "weak_website": 30,
-    "has_email": 15,
-    "email_valid_or_deliverable": 10,
-    "personal_email_not_role": 10,
-    "runs_ads": 15,
-    "no_booking_or_form": 10,
-    "keyword_match": 10
+  "_help": "Fill every <fill>. check_icp.py blocks scraping until this is specific. See icp.example.json for a filled one.",
+  "offer": "<fill: what you sell + the result, one sentence>",
+  "industry": "<fill>",
+  "sub_niche": "<fill: WHO exactly, 3+ words with a qualifier>",
+  "niche_keywords": ["<fill>", "<fill>", "<fill>"],
+  "search_terms": ["<fill: what you'd type into Google Maps, without the city>"],
+  "osm_type": "",
+  "geography": {
+    "countries": ["<fill>"],
+    "cities": ["<fill: City, State/Country>"],
+    "country_code": "US",
+    "min_rating": 0
   },
-  "weak_website_below": 70
+  "company_size": {
+    "employees_min": null,
+    "employees_max": null,
+    "revenue_min_usd": null,
+    "revenue_max_usd": null,
+    "revenue_note": ""
+  },
+  "decision_maker_titles": ["<fill>", "<fill>"],
+  "tech_signals": [],
+  "buying_signals": [],
+  "disqualifiers": {
+    "keywords": ["<fill>", "<fill>", "<fill>"],
+    "rules": ["no_website", "site_down"]
+  },
+  "min_lead_count": null,
+  "dream_clients": [
+    {"name": "<fill>", "website": "<fill>", "why": "<fill>"},
+    {"name": "<fill>", "website": "<fill>", "why": "<fill>"},
+    {"name": "<fill>", "website": "<fill>", "why": "<fill>"}
+  ],
+  "weak_website_below": 70,
+  "points": {
+    "niche_match": 20,
+    "geography_match": 10,
+    "size_match": 10,
+    "tech_signals": 30,
+    "buying_signals": 25,
+    "decision_maker_found": 5
+  }
 }
